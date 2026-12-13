@@ -28,7 +28,7 @@ This repository is the **Data Engineering handoff**: the pipeline is deliberatel
 | Analytics engineering | SQL views for daily sales, category performance and web funnel |
 | API & BI | FastAPI JSON endpoints + interactive Tailwind/Chart.js dashboard |
 | Automation | Idempotent pipeline runs, scheduled watcher, Docker Compose stack |
-| Testing & CI | 10 unit/integration tests, GitHub Actions pipeline smoke test |
+| Testing & CI | 12 unit/integration tests, GitHub Actions pipeline smoke test |
 | Security handoff | Intentional weak defaults + documented threat model and backlog |
 
 ---
@@ -86,8 +86,10 @@ project_jamal/
 │   ├── warehouse/               # Gold star schema + SQL views
 │   ├── api/                     # FastAPI backend and embedded dashboard
 │   └── orchestration/           # Typer CLI and pipeline runner
-├── tests/                       # unittest integration suite (10 tests)
+├── tests/                       # unittest integration suite (12 tests)
 ├── docs/GUIDE_SOUTENANCE.md     # French presentation & demo guide
+├── docs/ARCHITECTURE_EXPLAINED.md # Architecture & how it works
+├── docs/HOW_TO_USE.md           # Setup, run, API and troubleshooting guide
 ├── data/                        # Runtime artifacts (gitignored)
 ├── .github/workflows/           # CI pipeline + SecOps TODO block
 ├── Dockerfile                   # Pre-hardening image (see handoff)
@@ -243,7 +245,8 @@ python -m unittest discover -s tests -v
 
 The suite covers the generator, Bronze ingestion, Silver rules and quarantine, the quality
 gate, star-schema loading, idempotency, API health, dashboard rendering, order ingestion and
-the empty-data gate (10 tests, ~1 s). CI (`.github/workflows/dataops-ci.yml`) runs the tests
+the empty-data gate, the per-dataset quality threshold and concurrent analytics reads
+(12 tests, ~1 s). CI (`.github/workflows/dataops-ci.yml`) runs the tests
 plus a pipeline smoke run on every push/PR.
 
 ---
@@ -271,6 +274,11 @@ The platform is **functional but intentionally pre-hardening**. Documented findi
 - No SAST/dependency/container scanning in CI
 
 Full evidence, impact, remediation guidance and acceptance criteria:
+[**`SECURITY_HANDOFF.md`**](./SECURITY_HANDOFF.md).
+
+**Reading path.** Start with [**`ARCHITECTURE_EXPLAINED.md`**](./docs/ARCHITECTURE_EXPLAINED.md)
+for the architecture and data flow, then use [**`HOW_TO_USE.md`**](./docs/HOW_TO_USE.md) to run,
+inspect and query every layer. The full vulnerability register is in
 [**`SECURITY_HANDOFF.md`**](./SECURITY_HANDOFF.md).
 
 > Do **not** deploy this stack on a public network as-is.

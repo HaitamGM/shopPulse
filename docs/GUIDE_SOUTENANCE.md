@@ -65,7 +65,7 @@ python -m src.orchestration.cli serve
 #   → http://localhost:8000 : KPI, courbe, donut, funnel, audit qualité
 
 # 6. Tests
-python -m unittest discover -s tests -v   # 10 tests
+python -m unittest discover -s tests -v   # 12 tests
 ```
 
 Optionnel : `docker compose up --build -d` pour montrer l'automatisation 24/7 (API +
@@ -113,7 +113,7 @@ scheduler), puis `docker compose down`.
 
 ## 9. Checklist avant remise
 
-- [ ] `python -m unittest discover -s tests -v` → 10 tests OK.
+- [ ] `python -m unittest discover -s tests -v` → 12 tests OK.
 - [ ] `python -m src.orchestration.cli clean` puis `generate` + `run` → gate PASSED.
 - [ ] Dashboard accessible et 4 visualisations remplies.
 - [ ] `ruff check src config tests` → aucun problème.

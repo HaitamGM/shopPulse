@@ -64,6 +64,9 @@ class DataQualityEngine:
         )
         has_data = overall_total > 0
         quality_score = 100 - overall_q_rate
+        all_datasets_within_threshold = all(
+            metrics["status"] == "PASS" for metrics in dataset_metrics.values()
+        )
 
         return {
             "timestamp": pd.Timestamp.now().isoformat(),
@@ -72,10 +75,15 @@ class DataQualityEngine:
             "dataset_metrics": dataset_metrics,
             "pipeline_gate": (
                 "PASSED"
-                if has_data and quality_score >= settings.min_quality_score
+                if (
+                    has_data
+                    and quality_score >= settings.min_quality_score
+                    and all_datasets_within_threshold
+                )
                 else "FAILED"
             ),
             "pipeline_has_data": has_data,
+            "datasets_within_threshold": all_datasets_within_threshold,
         }
 
     def check_gate(self, report: Dict[str, Any]) -> bool:

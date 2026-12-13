@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -15,6 +16,8 @@ from pydantic import BaseModel, Field
 from config.settings import settings
 from src.quality.quality import DataQualityEngine
 
+logger = logging.getLogger("shoppulse.api")
+
 app = FastAPI(
     title=settings.app_name,
     description="DataOps API exposing warehouse analytics and data quality metrics.",
@@ -25,7 +28,11 @@ settings.ensure_directories()
 
 
 def get_db():
-    conn = sqlite3.connect(str(settings.gold_db_path))
+    # FastAPI may run the dependency and the sync endpoint in different
+    # threadpool workers; each request owns its connection, so disabling the
+    # same-thread check is safe and prevents intermittent "SQLite objects
+    # created in a thread..." errors under concurrent dashboard requests.
+    conn = sqlite3.connect(str(settings.gold_db_path), check_same_thread=False)
     conn.row_factory = sqlite3.Row
     try:
         yield conn
@@ -65,7 +72,8 @@ def get_daily_sales(db: sqlite3.Connection = Depends(get_db)) -> List[Dict[str, 
     try:
         rows = db.execute("SELECT * FROM v_kpi_daily_sales").fetchall()
         return [dict(row) for row in rows]
-    except sqlite3.Error:
+    except sqlite3.Error as exc:
+        logger.warning("daily-sales query failed: %s", exc)
         return []
 
 
@@ -76,7 +84,8 @@ def get_category_performance(
     try:
         rows = db.execute("SELECT * FROM v_kpi_category_sales").fetchall()
         return [dict(row) for row in rows]
-    except sqlite3.Error:
+    except sqlite3.Error as exc:
+        logger.warning("category-performance query failed: %s", exc)
         return []
 
 
@@ -85,7 +94,8 @@ def get_web_funnel(db: sqlite3.Connection = Depends(get_db)) -> List[Dict[str, A
     try:
         rows = db.execute("SELECT * FROM v_kpi_web_funnel").fetchall()
         return [dict(row) for row in rows]
-    except sqlite3.Error:
+    except sqlite3.Error as exc:
+        logger.warning("web-funnel query failed: %s", exc)
         return []
 
 

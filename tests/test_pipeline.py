@@ -162,6 +162,72 @@ class TestDataOpsPipeline(unittest.TestCase):
         self.assertFalse(report["pipeline_has_data"])
         self.assertEqual(report["pipeline_gate"], "FAILED")
 
+    def test_10b_quality_gate_enforces_per_dataset_threshold(self):
+        """A single noisy domain must fail the gate even if the global score is high."""
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            silver = Path(tmp)
+            quarantine = silver / "quarantine"
+            quarantine.mkdir()
+
+            pd.DataFrame({"id": range(1)}).to_csv(
+                silver / "silver_products.csv", index=False
+            )
+            pd.DataFrame({"id": range(1)}).to_csv(
+                silver / "silver_customers.csv", index=False
+            )
+            pd.DataFrame({"id": range(1000)}).to_csv(
+                silver / "silver_events.csv", index=False
+            )
+            pd.DataFrame({"id": range(100)}).to_csv(
+                silver / "silver_orders.csv", index=False
+            )
+            pd.DataFrame({"id": range(60)}).to_csv(
+                quarantine / "quarantined_orders.csv", index=False
+            )
+
+            report = DataQualityEngine(silver_dir=silver).run_checks()
+
+        self.assertGreaterEqual(report["overall_quality_score"], 80)
+        self.assertEqual(
+            report["dataset_metrics"]["orders"]["status"],
+            "FAIL",
+        )
+        self.assertFalse(report["datasets_within_threshold"])
+        self.assertEqual(report["pipeline_gate"], "FAILED")
+
+    def test_11_api_concurrent_analytics(self):
+        """Dashboard fetches run in parallel; every endpoint must return data."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        from fastapi.testclient import TestClient
+
+        from config.settings import settings as app_settings
+        from src.api.app import app
+
+        client = TestClient(app)
+        original_db = app_settings.gold_db_path
+        app_settings.gold_db_path = self.db_path
+        paths = [
+            "/api/v1/analytics/daily-sales",
+            "/api/v1/analytics/category-performance",
+            "/api/v1/analytics/web-funnel",
+        ]
+
+        try:
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                results = list(
+                    pool.map(lambda path: client.get(path).json(), paths * 5)
+                )
+        finally:
+            app_settings.gold_db_path = original_db
+
+        for payload in results:
+            self.assertIsInstance(payload, list)
+            self.assertGreater(len(payload), 0)
+
 
 if __name__ == "__main__":
     unittest.main()
