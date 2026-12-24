@@ -20,7 +20,7 @@ avec un dossier d'audit complet : c'est la seconde moitié du projet. »
 | Collecter | Générateur multi-sources + endpoint d'ingestion + zone d'atterrissage |
 | Nettoyer | Règles Silver, déduplication, intégrité référentielle, quarantaine |
 | Analyser | Schéma en étoile + vues KPI + API analytique |
-| Tableaux de bord interactifs | Dashboard Tailwind/Chart.js (4 visualisations + KPI) |
+| Tableaux de bord interactifs | Interface de supervision integree, sans CDN (parcours des donnees, KPI, operations, journal) |
 | Automatisation | CLI `watch`, scheduler Docker, CI GitHub Actions |
 | DataOps | Lineage, idempotence, quality gate, tests, conteneurs |
 | Travail pour la cybersécurité | Vulnérabilités documentées + backlog priorisé |
@@ -65,7 +65,7 @@ python -m src.orchestration.cli serve
 #   → http://localhost:8000 : KPI, courbe, donut, funnel, audit qualité
 
 # 6. Tests
-python -m unittest discover -s tests -v   # 12 tests
+python -m unittest discover -s tests -v   # 24 tests
 ```
 
 Optionnel : `docker compose up --build -d` pour montrer l'automatisation 24/7 (API +
@@ -106,14 +106,14 @@ scheduler), puis `docker compose down`.
 
 - Ingestion complète à chaque run (pas de watermark incrémental).
 - Pas de SCD Type 2 pour les clients.
-- Ordonnanceur en processus, sans files de retry ni backfill.
+- Ordonnanceur en processus avec retry, timeout, checkpoint/reprise et backfill par dates (voir README section 14) ; pas de planificateur DAG distribue.
 - SQLite mono-écrivain ; pas de Parquet/DuckDB.
 - Observabilité limitée (pas de métriques Prometheus ni journaux d'audit).
 - Sécurité volontairement incomplète — c'est le périmètre du second groupe.
 
 ## 9. Checklist avant remise
 
-- [ ] `python -m unittest discover -s tests -v` → 12 tests OK.
+- [ ] `python -m unittest discover -s tests -v` → 24 tests OK.
 - [ ] `python -m src.orchestration.cli clean` puis `generate` + `run` → gate PASSED.
 - [ ] Dashboard accessible et 4 visualisations remplies.
 - [ ] `ruff check src config tests` → aucun problème.

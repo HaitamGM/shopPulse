@@ -120,7 +120,7 @@ class TestDataOpsPipeline(unittest.TestCase):
         client = TestClient(app)
         response = client.get("/")
         self.assertEqual(response.status_code, 200)
-        self.assertIn("ShopPulse DataOps Dashboard", response.text)
+        self.assertIn("ShopPulse — Pipeline e-commerce", response.text)
 
     def test_09_api_order_ingestion_lands_file(self):
         from fastapi.testclient import TestClient

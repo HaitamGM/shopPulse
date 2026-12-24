@@ -26,7 +26,7 @@ This repository is the **Data Engineering handoff**: the pipeline is deliberatel
 | Data quality engineering | Rule-based validation, per-dataset quarantine, quality score and hard pipeline gate |
 | Dimensional modeling | `dim_customers`, `dim_products`, `dim_date`, `fact_orders`, `fact_web_events` |
 | Analytics engineering | SQL views for daily sales, category performance and web funnel |
-| API & BI | FastAPI JSON endpoints + interactive Tailwind/Chart.js dashboard |
+| API & BI | FastAPI JSON endpoints + interactive supervision dashboard (embedded CSS/JS, no CDN) |
 | Automation | Idempotent pipeline runs, scheduled watcher, Docker Compose stack |
 | Testing & CI | 12 unit/integration tests, GitHub Actions pipeline smoke test |
 | Security handoff | Intentional weak defaults + documented threat model and backlog |
@@ -86,7 +86,7 @@ project_jamal/
 │   ├── warehouse/               # Gold star schema + SQL views
 │   ├── api/                     # FastAPI backend and embedded dashboard
 │   └── orchestration/           # Typer CLI and pipeline runner
-├── tests/                       # unittest integration suite (12 tests)
+├── tests/                       # unittest integration suite (24 tests)
 ├── docs/GUIDE_SOUTENANCE.md     # French presentation & demo guide
 ├── docs/ARCHITECTURE_EXPLAINED.md # Architecture & how it works
 ├── docs/HOW_TO_USE.md           # Setup, run, API and troubleshooting guide
@@ -246,7 +246,9 @@ python -m unittest discover -s tests -v
 The suite covers the generator, Bronze ingestion, Silver rules and quarantine, the quality
 gate, star-schema loading, idempotency, API health, dashboard rendering, order ingestion and
 the empty-data gate, the per-dataset quality threshold and concurrent analytics reads
-(12 tests, ~1 s). CI (`.github/workflows/dataops-ci.yml`) runs the tests
+(24 tests). The mandatory-features suite adds contracts, retry, a real
+process-killing timeout, checkpoint/resume, streaming landing into the pipeline, SQL and
+API ingestion, UPSERT, ELT, backfill and the supervision endpoint. CI (`.github/workflows/dataops-ci.yml`) runs the tests
 plus a pipeline smoke run on every push/PR.
 
 ---
@@ -270,7 +272,7 @@ The platform is **functional but intentionally pre-hardening**. Documented findi
 - Unauthenticated read, ingestion and pipeline-trigger endpoints (no rate limiting)
 - Committed development secrets and unused admin/JWT configuration
 - Plaintext PII in CSV/SQLite, no retention policy
-- Root container, unpinned base image, no TLS, third-party CDN scripts without SRI/CSP
+- Root container, unpinned base image, no TLS, no CSP headers on the dashboard
 - No SAST/dependency/container scanning in CI
 
 Full evidence, impact, remediation guidance and acceptance criteria:
@@ -291,13 +293,13 @@ inspect and query every layer. The full vulnerability register is in
 |---|---|---|
 | CSV snapshots instead of Parquet | Zero native dependencies; runs anywhere | No columnar pushdown, no schema evolution |
 | SQLite warehouse | Simple, portable, inspectable | Single writer; not concurrent at scale |
-| In-process watcher instead of Airflow | Keeps the deliverable self-contained | No retries, backfills, or DAG observability |
+| In-process watcher + reliability layer | Keeps the deliverable self-contained | Retry, timeout, checkpoint/resume and backfill are implemented locally; no distributed DAG scheduler |
 | Full re-ingestion each run | Deterministic and idempotent | Does not scale to large volumes |
-| Embedded HTML dashboard | No Node build step | CDN dependency and no CSP (documented risk) |
+| Embedded HTML dashboard | No Node build step, no CDN dependency | No CSP headers (documented risk) |
 | Intentional weak security defaults | Required for the cyber handoff | Must not reach production |
 
 Natural extensions: incremental watermarks, SCD Type 2 customers, Parquet/DuckDB storage,
-orchestrator (Airflow/Dagster/Prefect), Prometheus metrics and structured audit logging.
+orchestrator (Airflow/Dagster/Prefect) and Prometheus metrics.
 
 ---
 
@@ -305,3 +307,71 @@ orchestrator (Airflow/Dagster/Prefect), Prometheus metrics and structured audit 
 
 Data Engineering duo project — *Pipeline Engineering & DataOps*.
 Cybersecurity cohort: your mission starts in [`SECURITY_HANDOFF.md`](./SECURITY_HANDOFF.md).
+
+
+---
+
+## 14. Cahier des charges — fonctionnalites obligatoires et demonstrations
+
+Toutes les fonctionnalites demandees sont implementees et demontrables par
+une commande.
+
+**Fichiers fournis et donnees simulees.** Le pipeline travaille a partir des
+fichiers deposes dans la zone d'arrivee `data/incoming` : un fichier CSV de
+commandes (`orders_*.csv`) et un fichier plat d'evenements
+(`events_*.jsonl`), au schema des contrats (`src/contracts.py`). Si
+l'enseignant fournit ses propres fichiers, il suffit de les deposer dans
+`data/incoming` sous ces noms : ils seront traites tels quels, sans passer
+par le generateur. A defaut de fichiers fournis, la commande `generate`
+simule ces memes fichiers (avec anomalies controlees : doublons, emails
+invalides, montants negatifs, references inconnues) pour demontrer contrats,
+quarantaine et porte qualite, comme le demande la simulation du cahier des
+charges.
+
+Sequence complete de demonstration :
+
+```bash
+python -m src.orchestration.cli clean
+python -m src.orchestration.cli generate --orders 600 --events 1800
+python -m src.orchestration.cli run --fail-at silver --retries 0   # panne simulee
+python -m src.orchestration.cli run --resume                      # reprise checkpoint
+python -m src.orchestration.cli demo-reliability                  # retry + timeout
+python -m src.orchestration.cli stream --events 20 --interval 0.2 # streaming
+python -m src.orchestration.cli contracts                         # contrats entre taches
+python -m src.orchestration.cli demo-upsert                       # UPSERT sans doublon
+python -m src.orchestration.cli ingest-sql --init                 # ingestion SQL source
+python -m src.orchestration.cli serve --host 127.0.0.1 --port 8000  # terminal 1
+python -m src.orchestration.cli ingest-api                        # terminal 2, GET API
+python -m src.orchestration.cli run                               # integration finale
+python -m src.orchestration.cli run-elt                           # chemin ELT (SQL), apres le run final
+python -m src.orchestration.cli backfill --from 2026-12-20 --to 2026-12-22  # adapter aux 3 derniers jours generes
+python -m unittest discover -s tests -v                           # 24 tests
+```
+
+| Fonctionnalite | Implementation | Demonstration |
+|---|---|---|
+| Batch | Lots de fichiers CSV/JSON/JSONL, pipeline complet | `generate` puis `run` |
+| Streaming | Producteur evenement par evenement + consommateur incremental avec offset ; les evenements valides atterrissent dans `data/incoming/events_stream_*.jsonl` et rejoignent Bronze -> Silver -> Gold au run suivant | `stream` puis `run` (fact_web_events augmente) |
+| Decouplage | Zone d'arrivee `data/incoming`, CSV commandes (`orders_*.csv`) + fichier plat JSONL evenements (`events_*.jsonl`) | depot de fichiers / `ingest-api` |
+| Contrats entre taches | Schemas versionnes `src/contracts.py`, verifies avant Silver, quarantaine motivee | `contracts` + logs `CONTRAT ...` |
+| Idempotence | Snapshots Silver reecrits, Gold reconstruit en transaction, UPSERT | relancer `run`, comptages inchanges |
+| Reprise apres panne | Checkpoint JSON par etape, `--fail-at` + `--resume` | panne Silver puis reprise |
+| ETL et ELT | ETL Python Silver->Gold ; ELT staging brut + transformation SQL | `run` puis `run-elt`, comptages egaux |
+| Ingestion API | Reception `POST /ingest/orders` et recuperation `GET` par client | `ingest-api` |
+| Ingestion SQL | Base source SQLite, `SELECT` incremental avec etat du dernier id | `ingest-sql --init`, puis `ingest-sql` (0 nouvelle ligne) |
+| UPSERT | `INSERT ... ON CONFLICT DO UPDATE` dimensions et faits | `demo-upsert` (1 seule ligne) |
+| Journalisation | `logs/pipeline.log` structure : etapes, tentatives, erreurs, reprise | consulter le fichier apres les demos |
+| Planification | `watch` (30 s) et conteneur planificateur Docker (60 s) | `watch --interval 30` |
+| Retry / Timeout / Backfill | Chaque etape tourne en processus separe (`step_runner`) : retry avec tentatives, timeout qui termine reellement le processus a la limite ; retraitement par dates | `demo-reliability` (tache de 5 s coupee a 0,5 s, temps mesure affiche), `backfill --from ... --to ...` |
+
+
+### Interface de supervision
+
+Le tableau de bord (`serve`, http://127.0.0.1:8000) presente sur un seul ecran le
+parcours des donnees (incoming -> Bronze -> Silver -> Qualite -> Gold -> dashboard),
+les indicateurs Gold, l'audit qualite avec les motifs de quarantaine, l'etat des
+operations (checkpoint de reprise, ELT, streaming, fichiers en zone d'arrivee), les
+dernieres lignes du journal `logs/pipeline.log` et la grille des fonctionnalites du
+cahier des charges avec leur commande de demonstration. Il est alimente par
+`GET /api/v1/pipeline/status` et ne depend d'aucun CDN : CSS et JavaScript sont
+integres a la page.

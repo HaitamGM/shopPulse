@@ -16,6 +16,8 @@ from typing import Any, Dict, Tuple
 import pandas as pd
 
 from config.settings import settings
+from src.contracts import validate_contract
+from src.orchestration.reliability import setup_logging
 
 EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -218,6 +220,26 @@ class SilverProcessor:
     # Full run
     # ------------------------------------------------------------------
     def process_all(self) -> Dict[str, Any]:
+        # Verification des contrats entre taches avant le nettoyage
+        log = setup_logging()
+        for name in ("products", "customers", "orders", "events"):
+            df = self._read_bronze(name)
+            if df.empty:
+                continue
+            violations = validate_contract(name, df)
+            blocking = [v for v in violations if "colonne obligatoire manquante" in v]
+            if blocking:
+                # Rupture de contrat : la tache suivante ne peut pas travailler
+                # sur un schema incomplet, on arrete avec un message explicite
+                # (retry puis echec journalise, reprise possible apres correction).
+                for violation in blocking:
+                    log.error("CONTRAT BLOQUANT %s", violation)
+                raise ValueError("Rupture de contrat entre taches : " + "; ".join(blocking))
+            if violations:
+                for violation in violations:
+                    log.warning("CONTRAT %s", violation)
+            else:
+                log.info("CONTRAT %s : schema conforme (version 1.0)", name)
         p_valid, p_quar = self.process_products()
         c_valid, c_quar = self.process_customers()
         o_valid, o_quar = self.process_orders()

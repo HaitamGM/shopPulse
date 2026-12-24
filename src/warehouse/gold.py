@@ -175,7 +175,10 @@ class GoldWarehouseEngine:
             for r in df.to_dict(orient="records")
         ]
         conn.executemany(
-            "INSERT INTO dim_products (product_id, title, category, price) VALUES (?, ?, ?, ?)",
+            """INSERT INTO dim_products (product_id, title, category, price) VALUES (?, ?, ?, ?)
+            ON CONFLICT(product_id) DO UPDATE SET
+                title = excluded.title, category = excluded.category,
+                price = excluded.price""",
             rows,
         )
         return len(rows)
@@ -200,6 +203,9 @@ class GoldWarehouseEngine:
             INSERT INTO dim_customers
                 (customer_id, full_name, email, country, segment, created_at)
             VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(customer_id) DO UPDATE SET
+                full_name = excluded.full_name, email = excluded.email,
+                country = excluded.country, segment = excluded.segment
             """,
             rows,
         )
@@ -232,6 +238,9 @@ class GoldWarehouseEngine:
                 (order_id, date_key, customer_id, product_id, quantity,
                  unit_price, total_amount, payment_method, status, order_timestamp)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(order_id) DO UPDATE SET
+                quantity = excluded.quantity, unit_price = excluded.unit_price,
+                total_amount = excluded.total_amount, status = excluded.status
             """,
             rows,
         )
@@ -280,3 +289,34 @@ class GoldWarehouseEngine:
             }
             conn.commit()
         return counts
+
+
+    def upsert_customer(self, customer: Dict[str, Any]) -> Dict[str, Any]:
+        """UPSERT d'un client : insertion si absent, mise a jour si present.
+
+        Retourne l'etat avant/apres et le nombre de lignes pour cet identifiant,
+        afin de demontrer qu'aucun doublon n'est cree.
+        """
+        with self._get_connection() as conn:
+            before = conn.execute(
+                "SELECT customer_id, full_name, email, segment FROM dim_customers "
+                "WHERE customer_id = ?", (customer["customer_id"],)).fetchone()
+            conn.execute(
+                """INSERT INTO dim_customers
+                       (customer_id, full_name, email, country, segment, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(customer_id) DO UPDATE SET
+                       full_name = excluded.full_name, email = excluded.email,
+                       country = excluded.country, segment = excluded.segment""",
+                (customer["customer_id"], customer["full_name"], customer["email"],
+                 customer.get("country", "Morocco"), customer.get("segment", "regular"),
+                 str(customer.get("created_at", ""))))
+            conn.commit()
+            after = conn.execute(
+                "SELECT customer_id, full_name, email, segment FROM dim_customers "
+                "WHERE customer_id = ?", (customer["customer_id"],)).fetchone()
+            count = conn.execute(
+                "SELECT COUNT(*) FROM dim_customers WHERE customer_id = ?",
+                (customer["customer_id"],)).fetchone()[0]
+        return {"before": dict(before) if before else None,
+                "after": dict(after) if after else None, "rows_for_id": int(count)}
